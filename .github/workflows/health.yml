@@ -40,6 +40,14 @@ jobs:
         run: |
           python -X utf8 backtest/research_164_上線規則健康檢查.py
           python -X utf8 -c "import report; report.send(open('backtest/結果_研究164_上線規則健康檢查.txt', encoding='utf-8').read())"
+      - name: D-001 日內順勢健康檢查並寄 TG（決策紀錄撤回條件）
+        if: ${{ !cancelled() }}
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          python -X utf8 backtest/health_d001.py
+          python -X utf8 -c "import report; report.send(open('backtest/結果_D001健康檢查.txt', encoding='utf-8').read())"
       - name: 主策略燈號＋資料稽核並寄 TG
         if: ${{ !cancelled() }}
         env:

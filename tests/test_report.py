@@ -71,6 +71,17 @@ class UrlopenRetry(unittest.TestCase):
             self.assertEqual(report.urlopen_retry(req), "ok")
             self.assertEqual(m.call_count, 3)
 
+    def test_307_redirect_loop_retried(self):
+        req = mock.Mock(data=None)
+        with mock.patch("urllib.request.urlopen", side_effect=[self.err(307), "ok"]) as m:
+            self.assertEqual(report.urlopen_retry(req), "ok")
+            self.assertEqual(m.call_count, 2)
+
+    def test_cookie_opener_installed(self):
+        import urllib.request
+        opener = urllib.request._opener
+        self.assertTrue(any(isinstance(h, urllib.request.HTTPCookieProcessor) for h in opener.handlers))
+
     def test_404_not_retried(self):
         req = mock.Mock(data=None)
         with mock.patch("urllib.request.urlopen", side_effect=self.err(404)) as m:

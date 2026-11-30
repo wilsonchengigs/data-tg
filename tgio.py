@@ -1,6 +1,7 @@
 """日報的底層工具：HTTP 退避重試、證交所 JSON 抓取、data/ CSV 快取讀寫、Telegram 發送（只用標準函式庫）
 report.py 與 backtest/ 腳本都從這裡取用（report 仍會重新匯出同名函式，舊的 report.xxx 用法照舊）"""
 import csv
+import http.cookiejar
 import json
 import os
 import time
@@ -8,19 +9,24 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# 2026-11-30 21:30 日報失敗「HTTP Error 307」：證交所先設 cookie 再 307 轉回原網址，urllib 預設不帶 cookie 會一直被轉到放棄。
+# 全域裝上 cookie 處理（urllib.request.urlopen 都會走這個 opener，backtest/ 腳本也受惠）
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())))
+
 UA = {"User-Agent": "Mozilla/5.0 (tw-stock-tg report)"}
+RETRY_HTTP = (307, 308, 429)  # 轉址迴圈（多半是證交所防爬／維護）與限流：等一下再試
 _JSON_MEMO = {}  # 同一次執行裡同一個網址只抓一次（例如當月 FMTQIK 成交量與指數都要用）
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 
 def urlopen_retry(req, tries: int = 3, retry_post: bool = False):
-    """urlopen（逾時 30 秒）＋退避重試：429／5xx／連線錯誤等 2、4 秒再試，其他 HTTP 錯誤（404 等）直接丟。
-    POST（Telegram）預設只在 429／5xx 重試——連線逾時時訊息可能已送出，重試會重複"""
+    """urlopen（逾時 30 秒）＋退避重試：307／308／429／5xx／連線錯誤等 2、4 秒再試，其他 HTTP 錯誤（404 等）直接丟。
+    POST（Telegram）預設只在 HTTP 錯誤碼時重試——連線逾時時訊息可能已送出，重試會重複"""
     for k in range(tries):
         try:
             return urllib.request.urlopen(req, timeout=30)
         except urllib.error.HTTPError as e:
-            if k == tries - 1 or not (e.code == 429 or e.code >= 500):
+            if k == tries - 1 or not (e.code in RETRY_HTTP or e.code >= 500):
                 raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if k == tries - 1 or (req.data is not None and not retry_post):

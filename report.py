@@ -443,6 +443,10 @@ def strategy_lines(date: str) -> list:
     except Exception as e:  # 觀察指標抓不到不影響策略段落
         print(f"台美背離加碼失敗：{e}", file=sys.stderr)
     try:
+        lines += intraday_lines(date, closes, state)
+    except Exception as e:  # noqa: BLE001
+        print(f"日內順勢提醒失敗：{e}", file=sys.stderr)
+    try:
         lines += yearend_lines(date)
     except Exception as e:  # noqa: BLE001
         print(f"年底加碼失敗：{e}", file=sys.stderr)
@@ -533,6 +537,78 @@ def divergence_lines(date: str, closes: list) -> list:
 # 疊在現行（85% 00631L＋V+F+P+D）上 2018-06～ 65.1%→66.4%、回檔與最差單日不變（研究 263）。
 # 交易日用證交所休市日曆（研究 270；2026-12-25 休市、2027-12-24／12-31 休市）；颱風等臨時休市會差一天，影響很小
 YE_ADD, YE_PRE, YE_POST = 0.5, 3, 5
+
+
+# ── 日內順勢（候選 #10 放寬版，2026-11-30 依使用者「覺得更好就先加、要做決策紀錄」納入，research/決策紀錄.md D-001）──
+# 條件（前一天收盤後就知道）：主策略空手 或 加權收盤 < 20 日均線；且 台指 VIX ≥20 或 前晚美國 VIX ≥18
+# 當天做法：記下 09:05 台指期價格；10:30 比 09:05 漲跌 ≥0.5% → 順勢 1 倍名目；或 09:30～12:30 第一次比 09:05 漲跌 ≥1% → 順勢；
+# 一天最多 1 筆；進場後掛反向 0.75% 停損單；13:25～13:44 平倉；停損後當天不再進；主策略在場且已持有 P／V 多單時日內多單只做 0.5 倍
+# 回測（加權 1 分 K 2010～）：480 筆每筆 +0.20%、16 年 15 年正、99 個月 80% 正（研究 728）；1x 最大回檔 -4.8%（730）；
+# 台指期真實價 2026-10～11 22 筆 +7.7%（732）；晚 10 分鐘進場只少約 15%（729）；不依 VIX 調倍數（733）、停損不反手（734）
+INTRA_TW_VIX, INTRA_US_VIX, INTRA_MA = 20.0, 18.0, 20
+
+
+def intraday_cond(closes: list, main_on: bool):
+    """(是否符合「空手或跌破 MA20」, 說明)；closes 需含當天"""
+    if len(closes) < INTRA_MA:
+        return None, ""
+    px = closes[-1][1]
+    ma = sum(c for _, c in closes[-INTRA_MA:]) / INTRA_MA
+    below = px < ma
+    why = "主策略空手" if not main_on else ("加權 {:,.0f} 跌破 20 日線 {:,.0f}".format(px, ma) if below else "")
+    return (not main_on) or below, why
+
+
+def vix_us_last(date: str):
+    """美國 VIX 在台灣日期 date 之前最近一個美國交易日收盤：(美國日期, 值)；拿不到回 None"""
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=10d&interval=1d"
+    with urlopen_retry(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})) as res:
+        r = json.loads(res.read().decode("utf-8"))["chart"]["result"][0]
+    ny = timezone(timedelta(hours=-5))
+    rows = [(datetime.fromtimestamp(t, ny).strftime("%Y%m%d"), c)
+            for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c]
+    rows = [x for x in rows if x[0] < date]
+    return rows[-1] if rows else None
+
+
+def intraday_rule_text(px: float) -> list:
+    lot = px * 50 / 1e4
+    return [f"　做法：記下 09:05 台指期價格；10:30 比 09:05 漲跌 ≥0.5% 就順勢進場，或 09:30～12:30 第一次漲跌 ≥1% 就順勢進場（一天最多 1 筆）",
+            f"　進場後立刻掛反向 0.75% 停損單；13:25～13:44 平倉、不留倉；停損後當天不再進。1 倍名目＝每約 {lot:,.0f} 萬資金 1 口小台（或每 {lot / 5:,.0f} 萬 1 口微台）",
+            "　歷史（2010～）：每年約 30 筆、每筆 +0.20%、勝率 61%、16 年 15 年賺；最大回檔 -4.8%｜晚 10 分鐘下單只少約 15%，不用緊盯盤（研究 728～732）"]
+
+
+def intraday_lines(date: str, closes: list, main_on: bool) -> list:
+    """晚上日報：預告下一個交易日日內順勢條件（台指 VIX 用到今天；美國 VIX 要明早才知道，交給早上提醒）"""
+    if not closes or closes[-1][0] != date:
+        return []
+    ok, why = intraday_cond(closes, main_on)
+    if not ok:
+        return []
+    nxt = (datetime.strptime(date, "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
+    got = vix_level(nxt)
+    tw = got[1] if got else None
+    if tw is not None and tw >= INTRA_TW_VIX:
+        extra = "主策略在場且持有 P／V 多單時，日內多單只做 0.5 倍" if main_on else ""
+        return ["", f"⏱️ 明天日內順勢條件成立（{why}＋台指 VIX {tw:.1f} ≥{INTRA_TW_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"
+                ] + intraday_rule_text(closes[-1][1]) + ([f"　{extra}"] if extra else [])
+    return ["", f"⏱️ 日內順勢：{why}，但台指 VIX {'抓不到' if tw is None else f'{tw:.1f} <{INTRA_TW_VIX:g}'}；若今晚美國 VIX 收 ≥{INTRA_US_VIX:g}，明早提醒會通知"]
+
+
+def intraday_morning_lines(date: str) -> list:
+    """早上提醒：台指 VIX 未達、但前晚美國 VIX ≥18 時補通知今天日內順勢條件成立"""
+    closes = [x for x in taiex_daily(date) if x[0] < date]
+    main_on = strategy_state(closes, heat_series(load_margin_ratio()))[0]
+    ok, why = intraday_cond(closes, main_on)
+    if not ok:
+        return []
+    got = vix_level(date)
+    if got and got[1] >= INTRA_TW_VIX:
+        return [f"⏱️ 今天日內順勢條件成立（{why}＋台指 VIX {got[1]:.1f}）：照昨晚日報的做法，09:05 記價、10:30 起看（D-001）"]
+    us = vix_us_last(date)
+    if us and us[1] >= INTRA_US_VIX:
+        return [f"⏱️ 今天日內順勢條件成立（{why}＋美國 VIX {us[1]:.1f} ≥{INTRA_US_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"] + intraday_rule_text(closes[-1][1])
+    return []
 
 
 def _tdays(start, end):
@@ -820,7 +896,7 @@ def _overlay_core(date: str, closes: list, heat: dict) -> list:
             active = j
     if vr >= OVERLAY_K and down:
         if on_now:
-            lines.append(f"🔔 加碼訊號成立：明早 8:45 開盤（下午 14:40 提醒時已在夜盤進場就不用再進）加台指期 1 倍名目（資金 × 1；資金 100 萬 ≈ 微台 2～3 口），"
+            lines.append(f"🔔 加碼訊號成立：明早 8:45 開盤（下午 14:40 提醒時已在夜盤進場就不用再進）加台指期 0.9 倍名目（D-002 在場上限；資金 100 萬 ≈ 微台 2 口；期貨帳戶＋可當天轉入備用現金 ≥ 資金 25% 時可做 1 倍），"
                          f"抱 {OVERLAY_H} 個交易日後收盤平倉；現行策略出場則一起平；停損 5%（進場價 −5%，日盤／夜盤碰到就出；研究 175：5% 災難停損不影響期望值、把最差一筆限制在約 -5%，2～3% 太緊反而變差）")
             lines.append("　勝率／期望值（台指期真實價、1998～、扣成本，研究 172b；11/26 修正用成交金額）：35 筆 勝率 80%、期望值每筆 +2.73%（平均賺 +4.27%／賠 -3.44%、最差 -7.0%）；1998–2007／2008–2016／2017～ 勝率 73%／83%／86%；維持 1 倍不再提高")
             # 觀察（研究 64i／64j，未納入規則）：離出場線 ≥5% 時加碼，真實價格回檔與不加碼相同、報酬幾乎不變
@@ -892,8 +968,8 @@ def alert_lines(date: str, retry: bool) -> list:
               "；多頭且融資正常時歷史 33 筆、勝率 91%、每筆 +1.65%（研究 105）")]
     if on_now:
         # 研究 434：主策略在場時「獨立短線 0.5x」與 V 1x 是同一訊號，合計 1.5x（15% 現金的上限約 1.5x，研究 243）
-        lines.append("　⚠️ 主策略在場時，上面的獨立短線和下面的加碼是同一個訊號，合計 1.5 倍；外資期貨加碼也還在持有的話，獨立短線那 0.5 倍就不要加（研究 434：多這 0.5 倍每筆約 +0.8%、最差 -7.9%）")
-        lines.append(f"🔔 主策略在場：再加台指期 1 倍名目（資金 100 萬 ≈ 微台 2～3 口），抱 {OVERLAY_H} 個交易日（研究 64b）；主策略出場就一起平；停損 5%（進場價 −5%，日盤／夜盤碰到就出；研究 175：5% 災難停損不影響期望值、把最差一筆限制在約 -5%，2～3% 太緊反而變差）")
+        lines.append("　⚠️ 主策略在場時，上面的獨立短線和下面的加碼是同一個訊號，合計 1.5 倍——超過在場時上限 0.9 倍（D-002），獨立短線那 0.5 倍不要加、爆量收黑也只加到 0.9 倍；另有備用現金（期貨帳戶＋可當天轉入合計 ≥ 資金 25%）時上限回到 1.5 倍（研究 434、663、664）")
+        lines.append(f"🔔 主策略在場：再加台指期 0.9 倍名目（D-002 在場上限；資金 100 萬 ≈ 微台 2 口；有 ≥25% 備用現金可做 1 倍），抱 {OVERLAY_H} 個交易日（研究 64b）；主策略出場就一起平；停損 5%（進場價 −5%，日盤／夜盤碰到就出；研究 175：5% 災難停損不影響期望值、把最差一筆限制在約 -5%，2～3% 太緊反而變差）")
         lines.append("　勝率／期望值（1998～、扣成本，研究 172b）：35 筆 勝率 80%、期望值每筆 +2.73%（平均賺 +4.27%／賠 -3.44%、最差 -7.0%）")
     else:
         lines.append("主策略空手：主策略不加碼（研究 64）" + ("，獨立短線也跳過 → 今天不動作" if skip else "，只做獨立短線"))
@@ -1072,12 +1148,17 @@ def morning_lines(date: str, retry: bool) -> list:
     hit_n = nr is not None and nr <= -PANIC_TH
     hit_s = sp is not None and sp[1] <= -PANIC_TH
     print(f"夜盤 {night} {nr}；S&P {sp}")
+    try:
+        intra = intraday_morning_lines(date)
+    except Exception as e:  # noqa: BLE001
+        print(f"日內順勢早上判斷失敗：{e}", file=sys.stderr)
+        intra = []
     if not (hit_n or hit_s):
         try:
-            return holiday_panic_lines(date)
+            return holiday_panic_lines(date) + intra
         except Exception as e:  # noqa: BLE001
             print(f"長假累積判斷失敗：{e}", file=sys.stderr)
-        return []
+        return intra
     lines = []
     if night:
         lines.append(f"{'🔻' if hit_n else '・'}夜盤（{night[0]}）：{night[1]:,.0f} → {night[2]:,.0f}（{nr:+.2%}，門檻 -{PANIC_TH:.0%}）")
@@ -1089,7 +1170,7 @@ def morning_lines(date: str, retry: bool) -> list:
         ("只有 S&P 觸發（較弱，研究 158）", 61, "64%", "+0.20%", "+1.13%", "-1.46%")
     size, vline = panic_size(date)
     if size == 0:
-        return lines + ["🙅 恐慌做多有觸發，但市場原本平靜＋主策略空手 → 這次不做（C2 版，研究 494～496）", vline]
+        return lines + ["🙅 恐慌做多有觸發，但市場原本平靜＋主策略空手 → 這次不做（C2 版，研究 494～496）", vline] + intra
     lots = f"每 100 萬資金約微台 {size * 1e6 / (night[2] * 10):.1f} 口；" if night else ""
     lines += [
         f"🎯 今天 08:45 開盤買台指期近月 {size:g} 倍名目（{lots}依前一天波動與主策略狀態 0～1.5 倍，研究 444～496），不管主策略在不在場，抱到下一個交易日 08:45 開盤平倉；停損 5%（災難停損：只防極端，研究 175 期望值 +0.52%→+0.51%、302 筆約 9 筆觸發；更緊的 2～3% 會變差）",
@@ -1104,14 +1185,14 @@ def morning_lines(date: str, retry: bool) -> list:
         # 2026-11-26 使用者要求加入：2017-05～ 98 筆，進場後到隔天開盤前最大逆向（日盤低／當晚夜盤低 vs 進場價）
         "💰 保證金：期貨帳戶建議放名目的 20%（例：名目 100 萬 → 放約 20 萬），不要只放原始保證金（11/26 期交所大台 70.1 萬／名目約 763 萬＝約 9%）",
         # 研究 243：使用者選 85% 00631L＋15% 現金（研究 216 (a)），期貨帳戶約撐 1.5 倍名目
-        "・主策略在場、且爆量收黑或外資期貨加碼還在持有時：這筆只加到總名目 1.5 倍為止（例：已持有 1 倍 → 這筆只加 0.5 倍；研究 243、468：只發生 2～4 次，年化幾乎不變）；期交所調高保證金時上限跟著降：上限 ≈ 期貨帳戶現金 ÷ 保證金比例（例：15% ÷ 12% ≈ 1.25 倍），恐慌期常見，以當天公告為準",
+        "・主策略在場、且爆量收黑或外資期貨加碼還在持有時：這筆只加到總名目 0.9 倍為止（D-002：在場時實際最差單日 -7%、連 2 日 -10.5%，1.5 倍會被追繳、0.9 倍單日撐得住；研究 663、664）；另有備用現金（期貨帳戶＋可當天轉入合計 ≥ 資金 25%）時可加到 1.5 倍；期交所調高保證金時上限跟著降：上限 ≈ 期貨帳戶現金 ÷ 保證金比例（例：15% ÷ 12% ≈ 1.25 倍），恐慌期常見，以當天公告為準",
         "・歷史 98 筆進場後最大逆向：中位 -0.75%；≥3% 12%（只放保證金會被追繳）、≥7% 3%、最差 -10.2%（只放保證金可能在低點被砍倉）",
         "・放 20% 約可撐逆向 7% 不追繳（涵蓋 97%）；崩跌時期交所常調高保證金，以當天公告為準",
         # 研究 146（2026-11-26 使用者同意加入）
         "⏰ 錯過 08:45：可在今天 15:00 夜盤開盤補進（倍數同上，一樣抱到明天 08:45 出）；但若 15:00 價格已比今天 08:45 開盤低 ≥1% 就跳過；市場平靜（0.5 倍）時補進每筆約 +0.04%，可以不補（研究 490：中等 +0.38%、恐慌 +2.30%）",
         "・歷史：15:00 補進 97 筆 勝率 61%、每筆 +0.32%（08:45 進是 +0.51%）；比開盤低 ≥1% 時補進 14 筆 每筆 +0.00%，沒有優勢",
     ]
-    return lines
+    return lines + intra
 
 
 def morning_sent() -> set:
@@ -1499,7 +1580,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print(f"恐慌部位檢查失敗：{e}", file=sys.stderr)
     # 有要操作的訊號就放到最上面並附期限，免得被長報告淹沒
-    acts = [ln.strip() for ln in body if ln.strip().startswith(("🔔", "🎯", "⚠️", "📌"))]
+    acts = [ln.strip() for ln in body if ln.strip().startswith(("🔔", "🎯", "⚠️", "📌")) or ln.strip().startswith("⏱️ 明天日內順勢條件成立")]
     if part in ("close", "all") and not acts:
         body.append("✅ 今天沒有規則觸發：維持現有部位，不用動作")
     head = [f"📊 {md} {title}{late}"]
@@ -1509,11 +1590,12 @@ def main():
         when = "⏰ 期限：" + "；".join(
             ([("主策略（00631L）今天收盤前下單" if late else "主策略（00631L）明天收盤前下單")] if main_ else [])
             + ([("台指期今天 8:45 開盤（補發時已過開盤就用市價）" if late else "台指期明早 8:45 開盤")] if fut_ else [])
-            + (["台美背離加碼明天 13:45 收盤前平倉"] if any(a.startswith("📌") for a in acts) else []))
+            + (["台美背離加碼明天 13:45 收盤前平倉"] if any(a.startswith("📌") for a in acts) else [])
+            + (["日內順勢明天 09:05 記價、10:30 起看、13:44 前平倉"] if any(a.startswith("⏱️") for a in acts) else []))
         head += ["", f"🚨 {md} 有訊號觸發："] + [f"・{a}" for a in acts] + [when]
         if fut_ and any(ln.startswith("🧭 主策略應持有：85%") for ln in body):
             # 研究 243／434／435：主策略在場時期貨帳戶只有 15% 現金，所有台指期加碼合計名目上限約 1.5 倍
-            head.append("💰 主策略在場：所有台指期加碼（含持有中的）合計不超過 1.5 倍名目（15% 現金的保證金上限）；超過時先不加獨立短線、再縮恐慌做多")
+            head.append("💰 主策略在場：所有台指期加碼（含持有中的）合計不超過 0.9 倍名目（D-002；有 ≥25% 備用現金時 1.5 倍）；超過時先不加獨立短線、再縮恐慌做多、最後縮爆量收黑")
     note = holiday_note(date)  # 研究 272：明天休市時說明「明天／明早」指哪一天
     if note:
         head.insert(1, note)

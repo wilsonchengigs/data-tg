@@ -1,11 +1,11 @@
 """日報回歸檢查（研究 429）：用已知日期跑早上／收盤後／晚上三種，確認不會出錯、該送的有送（不實際送 Telegram、不寫已送紀錄）
 改完 report.py 後跑：python -X utf8 check_report.py（跑完會還原 data/ 的快取變動要自己 git checkout -- data/）
-預期：morning 20261125 送出（夜盤 -5.6%）、morning 20261126 不送、alert 20261125 送出（台美背離）、alert 20261126 不送、all 兩天都送出
+預期：morning 20261125 送出（夜盤 -5.6%）、morning 20261126 送出（恐慌未觸發，但日內順勢條件成立：空手＋台指 VIX 55，D-001）、alert 20261125 送出（台美背離）、alert 20261126 不送、all 兩天都送出
 """
 import os
 import sys
 
-CASES = [("morning", "20261125", True), ("morning", "20261126", False), ("alert", "20261125", True),
+CASES = [("morning", "20261125", True), ("morning", "20261126", True), ("alert", "20261125", True),
          ("alert", "20261126", False), ("all", "20261126", True), ("all", "20261120", True)]
 
 

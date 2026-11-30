@@ -621,7 +621,7 @@ def intraday_morning_lines(date: str) -> list:
         return []
     hit, vdesc = intraday_tw_vol(date)
     if hit:
-        return [f"⏱️ 今天日內順勢條件成立（{why}＋{vdesc}）：照昨晚日報的做法，09:05 記價、10:30 起看（D-001）"]
+        return [f"⏱️ 今天日內順勢條件成立（{why}＋{vdesc}）：1 倍名目台指期當沖（候選 #10，D-001）"] + intraday_rule_text(closes[-1][1])
     us = vix_us_last(date)
     if us and us[1] >= INTRA_US_VIX:
         return [f"⏱️ 今天日內順勢條件成立（{why}＋美國 VIX {us[1]:.1f} ≥{INTRA_US_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"] + intraday_rule_text(closes[-1][1])

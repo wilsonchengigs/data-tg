@@ -915,8 +915,17 @@ def tx_night(date: str):
     body = urllib.parse.urlencode({"down_type": "1", "commodity_id": "TX", "commodity_id2": "",
                                    "queryStartDate": ymd, "queryEndDate": ymd}).encode()
     req = urllib.request.Request("https://www.taifex.com.tw/cht/3/futDataDown", data=body, headers=UA)
-    with urlopen_retry(req) as res:
-        txt = res.read().decode("big5", errors="replace")
+    # 2026-11-30 早上兩次都「The read operation timed out」：期交所從 GitHub 連線偶爾很慢，
+    # urlopen_retry 對 POST 不重試、讀取逾時也不在重試範圍內。這是查詢（不會重複下單），連線＋讀取一起重試 4 次
+    for k in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                txt = res.read().decode("big5", errors="replace")
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if k == 3:
+                raise
+            time.sleep(5 * (k + 1))
     best = None
     for ln in txt.splitlines()[1:]:
         r = [x.strip() for x in ln.split(",")]
@@ -1049,7 +1058,11 @@ def holiday_panic_lines(date: str) -> list:
 
 def morning_lines(date: str, retry: bool) -> list:
     """有觸發才回傳訊息行；排程時夜盤資料還沒出來會等（最多約 30 分鐘）"""
-    night = wait_for(tx_night, date, retry)
+    try:
+        night = wait_for(tx_night, date, retry)
+    except Exception as e:  # noqa: BLE001  期交所連不上時仍用 S&P 判斷，不讓整個早上提醒失敗（2026-11-30）
+        print(f"夜盤抓取失敗：{e}", file=sys.stderr)
+        night = None
     try:
         sp = sp500_last(date)
     except Exception as e:  # noqa: BLE001  美股抓不到不影響夜盤判斷

@@ -546,6 +546,24 @@ YE_ADD, YE_PRE, YE_POST = 0.5, 3, 5
 # 回測（加權 1 分 K 2010～）：480 筆每筆 +0.20%、16 年 15 年正、99 個月 80% 正（研究 728）；1x 最大回檔 -4.8%（730）；
 # 台指期真實價 2026-10～11 22 筆 +7.7%（732）；晚 10 分鐘進場只少約 15%（729）；不依 VIX 調倍數（733）、停損不反手（734）
 INTRA_TW_VIX, INTRA_US_VIX, INTRA_MA = 20.0, 18.0, 20
+INTRA_RV = 0.16  # 台指 VIX 抓不到時的備援（研究 745）
+
+
+def intraday_tw_vol(date: str):
+    """D-001 的台指波動條件：(是否達標, 說明)。台指 VIX（近 3 日中位）抓不到或超過 7 天沒更新時，
+    改用加權 20 日實現波動 ≥16%（2010～ 與 VIX≥20 同觸發比例、判斷一致 82%；備援版 495 筆每筆 +0.19%、16 年全正，研究 745）"""
+    try:
+        got = vix_level(date)
+    except Exception as e:  # noqa: BLE001
+        print(f"VIX 讀取失敗：{e}", file=sys.stderr)
+        got = None
+    d0 = datetime.strptime(date, "%Y%m%d")
+    if got and (d0 - datetime.strptime(got[0], "%Y-%m-%d")).days <= 7:
+        return got[1] >= INTRA_TW_VIX, f"台指 VIX {got[1]:.1f}"
+    rv = rv20_level(date)
+    if rv is None:
+        return False, "台指 VIX 與實現波動都抓不到"
+    return rv >= INTRA_RV, f"台指 VIX 抓不到，改看加權 20 日實現波動 {rv:.0%}（門檻 {INTRA_RV:.0%}）"
 
 
 def intraday_cond(closes: list, main_on: bool):
@@ -586,13 +604,12 @@ def intraday_lines(date: str, closes: list, main_on: bool) -> list:
     if not ok:
         return []
     nxt = (datetime.strptime(date, "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
-    got = vix_level(nxt)
-    tw = got[1] if got else None
-    if tw is not None and tw >= INTRA_TW_VIX:
+    hit, vdesc = intraday_tw_vol(nxt)
+    if hit:
         extra = "主策略在場且持有 P／V 多單時，日內多單只做 0.5 倍" if main_on else ""
-        return ["", f"⏱️ 明天日內順勢條件成立（{why}＋台指 VIX {tw:.1f} ≥{INTRA_TW_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"
+        return ["", f"⏱️ 明天日內順勢條件成立（{why}＋{vdesc}）：1 倍名目台指期當沖（候選 #10，D-001）"
                 ] + intraday_rule_text(closes[-1][1]) + ([f"　{extra}"] if extra else [])
-    return ["", f"⏱️ 日內順勢：{why}，但台指 VIX {'抓不到' if tw is None else f'{tw:.1f} <{INTRA_TW_VIX:g}'}；若今晚美國 VIX 收 ≥{INTRA_US_VIX:g} 也成立——明早提醒會通知，但 GitHub 排程偶爾整次沒跑（11/30 早上就沒跑），9:00 前沒收到可自己查美國 VIX（研究 738）"]
+    return ["", f"⏱️ 日內順勢：{why}，但{vdesc}未達門檻；若今晚美國 VIX 收 ≥{INTRA_US_VIX:g} 也成立——明早提醒會通知，但 GitHub 排程偶爾整次沒跑（11/30 早上就沒跑），9:00 前沒收到可自己查美國 VIX（研究 738）"]
 
 
 def intraday_morning_lines(date: str) -> list:
@@ -602,9 +619,9 @@ def intraday_morning_lines(date: str) -> list:
     ok, why = intraday_cond(closes, main_on)
     if not ok:
         return []
-    got = vix_level(date)
-    if got and got[1] >= INTRA_TW_VIX:
-        return [f"⏱️ 今天日內順勢條件成立（{why}＋台指 VIX {got[1]:.1f}）：照昨晚日報的做法，09:05 記價、10:30 起看（D-001）"]
+    hit, vdesc = intraday_tw_vol(date)
+    if hit:
+        return [f"⏱️ 今天日內順勢條件成立（{why}＋{vdesc}）：照昨晚日報的做法，09:05 記價、10:30 起看（D-001）"]
     us = vix_us_last(date)
     if us and us[1] >= INTRA_US_VIX:
         return [f"⏱️ 今天日內順勢條件成立（{why}＋美國 VIX {us[1]:.1f} ≥{INTRA_US_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"] + intraday_rule_text(closes[-1][1])

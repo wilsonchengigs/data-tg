@@ -420,7 +420,7 @@ def strategy_lines(date: str) -> list:
             lines.append(f"🔥 融資過熱濾網觸發：融資÷指數 比 {HEAT_N} 日平均 {dev[0]:+.1%}（門檻 +{HEAT_TH:.1%}）、z {dev[1]:+.2f}（門檻 {HEAT_Z:g}）→ 出場、不進場{stale}")
     lines.append(f"🧭 主策略應持有：{hold}{since}")
     if not state and dev is not None and dev[0] <= -0.10:  # 研究 801～803／決策紀錄 D-006：只提示、不改部位
-        lines.append(f"　融資已清洗（熱度 {dev[0]:+.1%}）：歷史上此時出現的進場訊號，之後平均 +21%（15 次、10 次賺；其他時候 +2%）——D-006 觀察，非規則")
+        lines.append(f"　融資已清洗（熱度 {dev[0]:+.1%}）：歷史上此時出現的進場訊號，從進場抱到出場訊號（2 週～15 個月、中位約 7 個月）加權平均 +21%（15 次、10 次賺；其他時候 +2%；正 2 約兩倍）——D-006 觀察，非規則")
     if switched == date and not state and not is_friday:
         lines.append(f"⚠️ 融資過熱（每日檢查）：下一個交易日收盤 全部賣出 → {STRATEGY_OFF}")
         lines.append("　部位：00631L 全部賣出、轉現金｜歷史（1997～，55 段空手期）指數平均 -2.6%、2 倍部位等於避開約 -4.0%；約一半的空手期指數其實是漲的（假訊號），靠避開大跌取勝")

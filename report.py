@@ -174,7 +174,8 @@ def daily_ma_line(date: str):
     up = sum(p[-STRATEGY_ENTRY_MA:]) / STRATEGY_ENTRY_MA * (1 + STRATEGY_ENTRY_BAND)
     dn = sum(p[-STRATEGY_EXIT_MA:]) / STRATEGY_EXIT_MA * (1 - STRATEGY_EXIT_BAND)
     return (f"日線（主策略用）：進場線 MA{STRATEGY_ENTRY_MA}×{1 + STRATEGY_ENTRY_BAND:g} {up:,.0f}（收盤{'已站上' if px > up else f'還差 {up / px - 1:+.1%}'}）"
-            f"・出場線 MA{STRATEGY_EXIT_MA}×{1 - STRATEGY_EXIT_BAND:g} {dn:,.0f}（收盤{'在上方' if px >= dn else '在下方'} {px / dn - 1:+.1%}）｜週五收盤判斷")
+            f"・出場線 MA{STRATEGY_EXIT_MA}×{1 - STRATEGY_EXIT_BAND:g} {dn:,.0f}（收盤{'在上方' if px >= dn else '在下方'} {px / dn - 1:+.1%}）｜週五收盤判斷"
+            + (f"｜可選：MA40×1.01 {half:,.0f} 週五站上可先進一半（研究 776，非規則）" if px <= up and (half := sum(p[-40:]) / 40 * 1.01) < up else ""))
 
 
 def hourly_ma_line(date: str):

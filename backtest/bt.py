@@ -9,7 +9,6 @@
 規則：每週最後一個交易日收盤看訊號，下一個交易日收盤成交（保守：中間那天的漲跌不吃到）
 交易成本：每換手 1 單位曝險 0.25%（手續費＋ETF 證交稅）
 """
-import math
 import sys
 from datetime import date
 

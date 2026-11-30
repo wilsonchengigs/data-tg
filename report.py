@@ -405,8 +405,6 @@ def strategy_lines(date: str) -> list:
         save_margin_ratio(date, _TODAY_MARGIN["amount"], closes[-1][1], _TODAY_MARGIN.get("ratio"))
     heat = heat_series(load_margin_ratio())
     state, switched, ma_x, ma_n = strategy_state(closes, heat)
-    px = closes[-1][1]
-    up, dn = ma_n * (1 + STRATEGY_ENTRY_BAND), ma_x * (1 - STRATEGY_EXIT_BAND)
     is_friday = is_week_end(date)  # 本週最後交易日（週五休市時是週四，研究 270）
     # 2026-11-26 使用者要求：日報只講觸發了哪條規則、建議什麼操作；沒觸發的規則不逐條列
     lines = [""]
@@ -594,7 +592,7 @@ def vix_us_last(date: str):
 
 def intraday_rule_text(px: float) -> list:
     lot = px * 50 / 1e4
-    return [f"　做法：記下 09:05 台指期價格；10:30 比 09:05 漲跌 ≥0.5% 就順勢進場，或 09:30～12:30 第一次漲跌 ≥1% 就順勢進場（一天最多 1 筆）｜漲跌一律看台指期報價、不看加權（開盤期現價差會變，研究 815／820）",
+    return ["　做法：記下 09:05 台指期價格；10:30 比 09:05 漲跌 ≥0.5% 就順勢進場，或 09:30～12:30 第一次漲跌 ≥1% 就順勢進場（一天最多 1 筆）｜漲跌一律看台指期報價、不看加權（開盤期現價差會變，研究 815／820）",
             f"　進場後立刻掛反向 0.75% 停損單；13:25～13:44 平倉、不留倉；停損後當天不再進。1 倍名目＝每約 {lot:,.0f} 萬資金 1 口小台（或每 {lot / 5:,.0f} 萬 1 口微台）",
             "　歷史（2010～ 加權）：每年約 30 筆、每筆 +0.20%、勝率 61%、16 年 15 年賺；最大回檔 -4.8%｜台指期真實 2026-10～11：23 筆每筆 +0.31%、勝率 48%（常小賠 0.76%、偶爾大賺 2～4%，研究 817）｜晚 10 分鐘下單只少約 15%（研究 728～732）"]
 
@@ -1548,7 +1546,12 @@ def main():
 
     if part == "alert":  # 收盤後提醒：沒觸發就不送；15:10 備援排程（研究 253），已送過不重送（data/alert_sent.csv）
         sent_file = os.path.join(DATA_DIR, "alert_sent.csv")
-        if scheduled and os.path.exists(sent_file) and date in open(sent_file, encoding="utf-8").read().split():
+        if scheduled and os.path.exists(sent_file):
+            with open(sent_file, encoding="utf-8") as f:
+                already = date in f.read().split()
+        else:
+            already = False
+        if already:
             print(f"{date} 收盤後提醒已送過，不重送")
             return
         lines = alert_lines(date, retry)
@@ -1596,7 +1599,7 @@ def main():
             print(f"52 週高點選股失敗：{e}", file=sys.stderr)
         try:  # 今天早上若有恐慌隔天做多（候選 6）部位，提醒明早開盤平倉
             if morning_lines(date, False):
-                body.append(f"🔔 恐慌隔天做多：今天 08:45 若有進台指期，明早 08:45 開盤平倉（倍數依早上提醒：前一天波動 0.5／1／1.5 倍；研究 143：抱到隔天開盤）")
+                body.append("🔔 恐慌隔天做多：今天 08:45 若有進台指期，明早 08:45 開盤平倉（倍數依早上提醒：前一天波動 0.5／1／1.5 倍；研究 143：抱到隔天開盤）")
         except Exception as e:  # noqa: BLE001
             print(f"恐慌部位檢查失敗：{e}", file=sys.stderr)
     # 有要操作的訊號就放到最上面並附期限，免得被長報告淹沒

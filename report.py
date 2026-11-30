@@ -592,7 +592,7 @@ def intraday_lines(date: str, closes: list, main_on: bool) -> list:
         extra = "主策略在場且持有 P／V 多單時，日內多單只做 0.5 倍" if main_on else ""
         return ["", f"⏱️ 明天日內順勢條件成立（{why}＋台指 VIX {tw:.1f} ≥{INTRA_TW_VIX:g}）：1 倍名目台指期當沖（候選 #10，D-001）"
                 ] + intraday_rule_text(closes[-1][1]) + ([f"　{extra}"] if extra else [])
-    return ["", f"⏱️ 日內順勢：{why}，但台指 VIX {'抓不到' if tw is None else f'{tw:.1f} <{INTRA_TW_VIX:g}'}；若今晚美國 VIX 收 ≥{INTRA_US_VIX:g}，明早提醒會通知"]
+    return ["", f"⏱️ 日內順勢：{why}，但台指 VIX {'抓不到' if tw is None else f'{tw:.1f} <{INTRA_TW_VIX:g}'}；若今晚美國 VIX 收 ≥{INTRA_US_VIX:g} 也成立——明早提醒會通知，但 GitHub 排程偶爾整次沒跑（11/30 早上就沒跑），9:00 前沒收到可自己查美國 VIX（研究 738）"]
 
 
 def intraday_morning_lines(date: str) -> list:

@@ -36,7 +36,15 @@ def check(name, dates, rets, N):
     roll = np.convolve(r, np.ones(N) / N, mode="valid")
     cur = roll[-1]
     pct = np.mean(roll[:-1] <= cur)
-    flag = "🚨 明顯偏弱（考慮暫停或降倍數）" if pct < 0.03 else "⚠️ 近期偏弱，留意" if pct < 0.10 else "✅ 正常"
+    # 研究 760：單看最近 N 筆誤報太多（效果正常時約 1.6 年就誤觸發一次）；紅燈另外要求最近 2N 筆也落在歷史 5% 以下
+    # （效果消失時約 1.8 年抓到、正常時約 5 年才誤報一次），黃燈只提醒
+    long_pct = None
+    if len(r) >= 3 * N:
+        roll2 = np.convolve(r, np.ones(2 * N) / (2 * N), mode="valid")
+        long_pct = np.mean(roll2[:-1] <= roll2[-1])
+    red = pct < 0.03 and (long_pct is None or long_pct < 0.05)
+    flag = ("🚨 明顯偏弱（最近 {0} 與 {1} 筆都在歷史低檔，考慮暫停或降倍數）".format(N, 2 * N) if red
+            else "⚠️ 近期偏弱，留意（長窗口還正常，先不動）" if pct < 0.10 else "✅ 正常")
     return [f"{name}",
             f"・全部 {len(r)} 筆（{dates[0]}～{dates[-1]}）：勝率 {np.mean(r > 0):.0%}、每筆 {r.mean():+.2%}",
             f"・最近 {N} 筆（{dates[-N]} 起）：勝率 {np.mean(r[-N:] > 0):.0%}、每筆 {cur:+.2%}；在歷史所有連續 {N} 筆中第 {pct:.0%} 分位 → {flag}"]

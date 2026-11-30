@@ -1,0 +1,6 @@
+研究 809：研究 801 置換檢定（47 段，打亂熱度標籤 20000 次；統計量＝5 個門檻中最大的「清洗組−其他組」差，已含挑門檻）
+  觀察值 +28.5 點；置換 p = 0.0003
+  另：Spearman 相關（熱度越低 → 報酬越高？） Traceback (most recent call last):
+  File "<stdin>", line 28, in <module>
+ModuleNotFoundError: No module named 'scipy'
+  Spearman（熱度 vs 該段報酬）rho -0.17、置換 p 0.1281

@@ -1,8 +1,10 @@
 """研究 2015／2016 新資料：證交所每週（該週最後交易日）抓兩份全市場資料，可中斷續跑
 1) TWT93U 融券／借券賣出餘額 → backtest/sbl_weekly.csv：date,short_bal,sbl_bal（股，合計列：融券今日餘額、借券賣出當日餘額）
 2) MI_QFIIS_cat 外資持股（依產業）→ backtest/qfii_weekly.csv：date,issued,foreign,issued_ex_etf,foreign_ex_etf,semi_issued,semi_foreign（股）
+3) TWTB4U 當日沖銷交易統計（研究 2018，2014 起）→ backtest/daytrade_weekly.csv：date,dt_shares,dt_share_pct,dt_buy_amt,dt_buy_pct,dt_sell_amt,dt_sell_pct
+   （注意：rwd 新網址回 404，要用 exchangeReport 舊網址）
 證交所會擋大量請求：每次請求間隔 ≥4 秒（get_json 本身 sleep 2 秒＋這裡 2 秒）；連續 5 次錯誤就停（隔一陣子再跑會從斷點接）
-用法：python -X utf8 backtest/build_sbl_qfii_weekly.py [sbl|qfii|both] [起始日 YYYY-MM-DD]
+用法：python -X utf8 backtest/build_sbl_qfii_weekly.py [sbl|qfii|dt|both] [起始日 YYYY-MM-DD]
 """
 import csv
 import os
@@ -61,11 +63,23 @@ def qfii_row(j):
     return [int(iss), int(fo), int(iss_x), int(fo_x), int(s_iss), int(s_fo)] if n else None
 
 
+def dt_row(j):
+    for t in report.tables_of(j):
+        rows = t.get("data", [])
+        if rows and len(rows[0]) >= 6:
+            r = rows[0]
+            return [int(report.num(r[0])), report.num(r[1]), int(report.num(r[2])), report.num(r[3]), int(report.num(r[4])), report.num(r[5])]
+        return None
+    return None
+
+
 JOBS = {
     "sbl": ("sbl_weekly.csv", ["date", "short_bal", "sbl_bal"],
             "https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U?date={d}&response=json", sbl_row),
     "qfii": ("qfii_weekly.csv", ["date", "issued", "foreign", "issued_ex_etf", "foreign_ex_etf", "semi_issued", "semi_foreign"],
              "https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS_cat?date={d}&response=json", qfii_row),
+    "dt": ("daytrade_weekly.csv", ["date", "dt_shares", "dt_share_pct", "dt_buy_amt", "dt_buy_pct", "dt_sell_amt", "dt_sell_pct"],
+           "https://www.twse.com.tw/exchangeReport/TWTB4U?response=json&date={d}&selectType=All", dt_row),
 }
 
 

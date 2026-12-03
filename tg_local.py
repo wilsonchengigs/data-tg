@@ -4,6 +4,7 @@
   python tg_local.py poll            讀新訊息（只收 TG_CHAT_ID 聊天室），印出後標記已讀
   python tg_local.py send "內容"      回覆到 TG_CHAT_ID（也可從 stdin 讀）
   python tg_local.py chatid          列出最近傳訊給 bot 的聊天室 ID（不標記已讀；設定 TG_CHAT_ID 用）
+  （fetch() 給 %USERPROFILE%\.tg-igs\tg_runner.py 用：Windows 工作排程「TG Claude Bridge」每分鐘收訊，有訊息才背景跑 claude -p）
 
 需要使用者環境變數 IGS_BOT_TOKEN、TG_CHAT_ID（Windows 會再從 HKCU\\Environment 讀，新設的變數不必重開程式）。
 token 只放環境變數，不可寫進任何檔案或 commit。已讀位置與訊息紀錄存在 %USERPROFILE%\\.tg-igs\\（不在倉庫內）。
@@ -53,7 +54,8 @@ def load_state():
         return {}
 
 
-def poll():
+def fetch():
+    """讀新訊息並標記已讀，回傳 [(台灣時間, update_id, 文字)]"""
     chat = env("TG_CHAT_ID")
     bot = env("IGS_BOT_TOKEN").split(":")[0]
     state = load_state()
@@ -78,6 +80,11 @@ def poll():
     with open(LOG, "a", encoding="utf-8") as f:
         for ts, uid, text in got:
             f.write(f"=== {ts:%Y-%m-%d %H:%M:%S} #{uid}\n{text}\n")
+    return got
+
+
+def poll():
+    got = fetch()
     for ts, uid, text in got:
         print(f"=== {ts:%Y-%m-%d %H:%M:%S}（台灣）#{uid}\n{text}\n")
     print(f"新訊息 {len(got)} 則")

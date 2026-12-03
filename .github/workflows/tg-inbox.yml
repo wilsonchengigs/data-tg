@@ -19,7 +19,7 @@ jobs:
           python-version: '3.12'
       - name: 讀取新訊息
         env:
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.IGS_BOT_TOKEN || secrets.TG_BOT_TOKEN }}  # 對話用 @igs_tw_bot；未設時退回日報 bot
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: python -X utf8 research/tg_inbox.py
       - name: 存回 inbox

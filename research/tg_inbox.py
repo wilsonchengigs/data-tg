@@ -3,7 +3,7 @@
 - 只收 TG_CHAT_ID 這個聊天室的訊息（其他人傳給 bot 的一律丟棄，避免陌生人下指令）
 - 讀到的最後 update_id 存在 research/inbox/.offset，下次從下一則開始
 - 每則存成 research/inbox/YYYYMMDD-HHMMSS-<update_id>.md；收到後回覆一句「已收到」
-需要環境變數 TG_BOT_TOKEN、TG_CHAT_ID。用法：python -X utf8 research/tg_inbox.py
+需要環境變數 TG_BOT_TOKEN、TG_CHAT_ID（workflow 優先帶 IGS_BOT_TOKEN＝@igs_tw_bot，專門跟本機 Claude 對話）。用法：python -X utf8 research/tg_inbox.py
 """
 import json
 import os
@@ -26,7 +26,9 @@ def api(token, method, **params):
 def main():
     token, chat = os.environ["TG_BOT_TOKEN"], str(os.environ["TG_CHAT_ID"]).strip()
     os.makedirs(INBOX, exist_ok=True)
-    offset = int(open(OFFSET).read().strip()) if os.path.exists(OFFSET) else 0
+    bot = token.split(":")[0]  # bot 的 user id（非機密），offset 依 bot 分開記，換 bot 才不會把新 bot 的訊息當成已讀
+    saved = open(OFFSET).read().strip() if os.path.exists(OFFSET) else ""
+    offset = int(saved.split(":")[1]) if saved.startswith(bot + ":") else 0
     try:
         res = api(token, "getUpdates", offset=offset + 1 if offset else 0, timeout=0, allowed_updates='["message"]')
     except urllib.error.HTTPError as e:
@@ -43,11 +45,13 @@ def main():
             continue
         ts = datetime.fromtimestamp(msg.get("date", 0), TW)
         fn = os.path.join(INBOX, f"{ts:%Y%m%d-%H%M%S}-{u['update_id']}.md")
+        if os.path.exists(fn):
+            continue  # offset 重置後重抓到的舊訊息
         with open(fn, "w", encoding="utf-8") as f:
             f.write(f"時間：{ts:%Y-%m-%d %H:%M:%S}（台灣）\n\n{text}\n")
         got += 1
     with open(OFFSET, "w") as f:
-        f.write(str(offset))
+        f.write(f"{bot}:{offset}")
     if got:
         api(token, "sendMessage", chat_id=chat, text=f"📥 已收到 {got} 則，本機 Claude 會在下次檢查（約 10～30 分鐘內）回覆")
     print("新訊息", got, "則；offset", offset)

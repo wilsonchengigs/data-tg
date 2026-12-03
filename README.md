@@ -34,8 +34,8 @@ report.py                  日報主程式（只用 Python 標準函式庫）
 data/*.csv                 快取：taiex_daily、taiex_hourly、pcratio、margin_ratio（每次只抓當天／當月，Actions 跑完 commit 回來）
 .github/workflows/
   report.yml               每個交易日 21:30 跑日報並存回 data/；14:40 爆量收黑提醒（觸發才送）
-  tg-relay.yml             research/outbox/ 有新檔就代發到 Telegram（雲端研究環境連不到 Telegram 時用）
-  tg-inbox.yml             每 10 分鐘把使用者傳給 bot 的訊息存到 research/inbox/
+  tg-relay.yml             research/outbox/ 有新檔就代發到 Telegram（雲端研究環境連不到 Telegram 時用）；token 優先用 IGS_BOT_TOKEN（@igs_tw_bot）
+  tg-inbox.yml             每 10 分鐘把使用者傳給 bot 的訊息存到 research/inbox/；token 優先用 IGS_BOT_TOKEN（@igs_tw_bot）
 research/
   研究紀錄.md               目標、驗收標準、已研究結論、待研究清單、研究日誌（先讀這份）
   outbox/  inbox/          Telegram 報告與使用者訊息

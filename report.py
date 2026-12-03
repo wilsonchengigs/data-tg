@@ -27,7 +27,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from tgio import DATA_DIR, UA, get_json, load_csv, num, save_csv, send, tables_of, urlopen_retry
+from tgio import DATA_DIR, UA, fetch, get_json, load_csv, num, save_csv, send, tables_of, urlopen_retry
 
 TW = timezone(timedelta(hours=8))
 # 資料還沒公布時每 5 分鐘再試一次，最多等 30 分鐘
@@ -476,8 +476,7 @@ def divergence_lines(date: str, closes: list) -> list:
         return []
     url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1y&interval=1d"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen_retry(req) as res:
-        r = json.loads(res.read().decode("utf-8"))["chart"]["result"][0]
+    r = json.loads(fetch(req).decode("utf-8"))["chart"]["result"][0]
     ny = timezone(timedelta(hours=-5))
     us = [(datetime.fromtimestamp(t, ny).strftime("%Y%m%d"), c)
           for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c]
@@ -581,8 +580,7 @@ def intraday_cond(closes: list, main_on: bool):
 def vix_us_last(date: str):
     """美國 VIX 在台灣日期 date 之前最近一個美國交易日收盤：(美國日期, 值)；拿不到回 None"""
     url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX?range=10d&interval=1d"
-    with urlopen_retry(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})) as res:
-        r = json.loads(res.read().decode("utf-8"))["chart"]["result"][0]
+    r = json.loads(fetch(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})).decode("utf-8"))["chart"]["result"][0]
     ny = timezone(timedelta(hours=-5))
     rows = [(datetime.fromtimestamp(t, ny).strftime("%Y%m%d"), c)
             for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c]
@@ -758,8 +756,7 @@ def nsf_news_hint(t) -> list:
     q = urllib.parse.quote("國安基金 進場")
     url = f"https://news.google.com/rss/search?q={q}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen_retry(req) as res:
-        x = res.read().decode("utf-8", "replace")
+    x = fetch(req).decode("utf-8", "replace")
     hits = []
     for title, pub in re.findall(r"<item><title>(.*?)</title>.*?<pubDate>(.*?)</pubDate>", x, re.S):
         try:
@@ -841,8 +838,7 @@ def foreign_fut_lines(date: str, closes: list, heat: dict) -> list:
     body = urllib.parse.urlencode({"queryStartDate": (end - timedelta(days=430)).strftime("%Y/%m/%d"),
                                    "queryEndDate": end.strftime("%Y/%m/%d"), "commodityId": "TXF"}).encode()
     req = urllib.request.Request("https://www.taifex.com.tw/cht/3/futContractsDateDown", data=body, headers=UA)
-    with urlopen_retry(req) as res:
-        text = res.read().decode("big5", errors="replace")
+    text = fetch(req).decode("big5", errors="replace")
     net, flow = [], []
     for ln in text.splitlines()[1:]:
         r = ln.split(",")
@@ -1010,16 +1006,8 @@ def tx_night(date: str):
                                    "queryStartDate": ymd, "queryEndDate": ymd}).encode()
     req = urllib.request.Request("https://www.taifex.com.tw/cht/3/futDataDown", data=body, headers=UA)
     # 2026-11-30 早上兩次都「The read operation timed out」：期交所從 GitHub 連線偶爾很慢，
-    # urlopen_retry 對 POST 不重試、讀取逾時也不在重試範圍內。這是查詢（不會重複下單），連線＋讀取一起重試 4 次
-    for k in range(4):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as res:
-                txt = res.read().decode("big5", errors="replace")
-            break
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
-            if k == 3:
-                raise
-            time.sleep(5 * (k + 1))
+    # 這是查詢（不會重複下單），用 fetch 連線＋讀取一起重試 4 次（2026-12-03 起所有查詢都改用 fetch）
+    txt = fetch(req).decode("big5", errors="replace")
     best = None
     for ln in txt.splitlines()[1:]:
         r = [x.strip() for x in ln.split(",")]
@@ -1041,8 +1029,7 @@ def sp500_last(date: str):
     """S&P500 在台灣日期 date 之前最近一個美國交易日的漲跌：(美國日期 YYYYMMDD, 漲跌)；拿不到回 None"""
     url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=10d&interval=1d"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen_retry(req) as res:
-        r = json.loads(res.read().decode("utf-8"))["chart"]["result"][0]
+    r = json.loads(fetch(req).decode("utf-8"))["chart"]["result"][0]
     ny = timezone(timedelta(hours=-5))
     rows = [(datetime.fromtimestamp(t, ny).strftime("%Y%m%d"), c)
             for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c]
@@ -1060,8 +1047,7 @@ def vix_level(date: str):
     """前一天台指 VIX（近 3 日中位數：來源偶有單日錯價，2026-11-24 26.18、前後 55～58）；抓不到回 None
     資料來自公開倉庫 salmonmisosoup/leverage-dashboard 的 vixtwn.csv（研究 444）"""
     url = "https://raw.githubusercontent.com/salmonmisosoup/leverage-dashboard/HEAD/data/vixtwn.csv"
-    with urlopen_retry(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})) as res:
-        rows = [ln.split(",") for ln in res.read().decode("utf-8").splitlines()[1:] if ln.strip()]
+    rows = [ln.split(",") for ln in fetch(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})).decode("utf-8").splitlines()[1:] if ln.strip()]
     d0 = f"{date[:4]}-{date[4:6]}-{date[6:]}"
     prev = [(d, float(v)) for d, v in rows if d < d0 and v]
     if not prev:
@@ -1135,8 +1121,7 @@ def holiday_panic_lines(date: str) -> list:
         return []
     url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1mo&interval=1d"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen_retry(req) as res:
-        r = json.loads(res.read().decode("utf-8"))["chart"]["result"][0]
+    r = json.loads(fetch(req).decode("utf-8"))["chart"]["result"][0]
     ny = timezone(timedelta(hours=-5))
     us = [(datetime.fromtimestamp(t, ny).strftime("%Y%m%d"), c) for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c]
     a = [c for d, c in us if d < prev[-1]]
@@ -1235,8 +1220,7 @@ def pc_ratio_history(date: str, months: int = 13) -> list:
         body = urllib.parse.urlencode({"queryStartDate": f"{y}/{m:02d}/01",
                                        "queryEndDate": min(end, month_end).strftime("%Y/%m/%d")}).encode()
         req = urllib.request.Request("https://www.taifex.com.tw/cht/3/pcRatioDown", data=body, headers=UA)
-        with urlopen_retry(req) as res:
-            text = res.read().decode("big5", errors="replace")
+        text = fetch(req).decode("big5", errors="replace")
         for ln in text.strip().splitlines()[1:]:
             r = ln.split(",")
             if len(r) >= 7 and r[0].count("/") == 2:
@@ -1348,8 +1332,7 @@ def foreign_futures(date: str):
     end = f"{date[:4]}/{date[4:6]}/{date[6:]}"
     body = urllib.parse.urlencode({"queryStartDate": start, "queryEndDate": end, "commodityId": "TXF"}).encode()
     req = urllib.request.Request("https://www.taifex.com.tw/cht/3/futContractsDateDown", data=body, headers=UA)
-    with urlopen_retry(req) as res:
-        raw = res.read()
+    raw = fetch(req)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -1520,12 +1503,14 @@ def main():
     part = os.environ.get("REPORT_PART") or "all"
     date = os.environ.get("REPORT_DATE") or ""
     scheduled = retry = not date
+    # 手動觸發（workflow_dispatch／本機執行，沒有 EVENT_SCHEDULE）一律重送，不看 sent_dates／alert_sent／morning_sent（使用者 2026-12-03 要求）
+    manual = not os.environ.get("EVENT_SCHEDULE")
     late = ""
     now = datetime.now(TW)
     print(f"REPORT_PART={part} EVENT_SCHEDULE={os.environ.get('EVENT_SCHEDULE', '')} 台灣 {now:%m/%d %H:%M}")
     # 早上的排程有時被判成 all（11/26 三次早上排程都是 all）：台灣 07:00～12:59 的排程 all 也順便檢查早上提醒（已送過不重送）
     if part == "morning" or (part == "all" and scheduled and os.environ.get("EVENT_SCHEDULE") and 7 <= now.hour < 13):
-        run_morning(date, scheduled, retry, now)
+        run_morning(date, scheduled and not manual, retry, now)
         if part == "morning":
             return
 
@@ -1534,9 +1519,11 @@ def main():
         d = now - timedelta(days=1)
         while d.weekday() >= 5:
             d -= timedelta(days=1)
-        date, retry, late = d.strftime("%Y%m%d"), False, "（排程延遲補發）"
+        date, retry, late = d.strftime("%Y%m%d"), False, "（手動補送）" if manual else "（排程延遲補發）"
     date = date or now.strftime("%Y%m%d")
-    if scheduled and part != "alert" and date in sent_dates():
+    if manual and not late and date < now.strftime("%Y%m%d"):
+        late = "（手動補送）"  # 補送過去日期：下單提示改成「今天」而不是「明天」
+    if scheduled and not manual and part != "alert" and date in sent_dates():
         print(f"{date} 已經送過，不重送")
         return
     if datetime.strptime(date, "%Y%m%d").weekday() >= 5:
@@ -1546,7 +1533,7 @@ def main():
 
     if part == "alert":  # 收盤後提醒：沒觸發就不送；15:10 備援排程（研究 253），已送過不重送（data/alert_sent.csv）
         sent_file = os.path.join(DATA_DIR, "alert_sent.csv")
-        if scheduled and os.path.exists(sent_file):
+        if scheduled and not manual and os.path.exists(sent_file):
             with open(sent_file, encoding="utf-8") as f:
                 already = date in f.read().split()
         else:
@@ -1634,6 +1621,6 @@ if __name__ == "__main__":
         main()
     except Exception as e:  # 失敗也通知，免得默默沒收到
         print(f"失敗：{e}", file=sys.stderr)
-        if os.environ.get("TG_BOT_TOKEN") and os.environ.get("TG_CHAT_ID"):
+        if os.environ.get("TG_BOT_TOKEN") and os.environ.get("TG_CHAT_ID") and not os.environ.get("NO_FAIL_NOTICE"):
             send(f"⚠️ 台股日報抓資料失敗：{e}")
         sys.exit(1)

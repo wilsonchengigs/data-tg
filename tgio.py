@@ -34,12 +34,29 @@ def urlopen_retry(req, tries: int = 3, retry_post: bool = False):
         time.sleep(2 ** (k + 1))
 
 
+def fetch(req, tries: int = 4, timeout: int = 60) -> bytes:
+    """查詢用（GET 或查詢型 POST，重送不會有副作用）：連線＋讀取一起重試。
+    2026-12-03 補送 12/02 日報兩次都「The read operation timed out」：urlopen_retry 只包住連線，
+    連上後 res.read() 逾時直接失敗。這裡把讀取也包進去，等 5、10、15 秒再試，逾時拉長到 60 秒。
+    Telegram 發送不要用這個（逾時時訊息可能已送出），照舊用 urlopen_retry"""
+    for k in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                return res.read()
+        except urllib.error.HTTPError as e:
+            if k == tries - 1 or not (e.code in RETRY_HTTP or e.code >= 500):
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError):
+            if k == tries - 1:
+                raise
+        time.sleep(5 * (k + 1))
+
+
 def get_json(url: str) -> dict:
     if url in _JSON_MEMO:
         return _JSON_MEMO[url]
     req = urllib.request.Request(url, headers=UA)
-    with urlopen_retry(req) as res:
-        data = json.loads(res.read().decode("utf-8"))
+    data = json.loads(fetch(req).decode("utf-8"))
     time.sleep(2)  # 證交所對短時間大量請求會擋，間隔一下
     if data.get("stat") == "OK":
         _JSON_MEMO[url] = data

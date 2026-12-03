@@ -42,7 +42,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python report.py
+      - name: 日報
+        id: report
+        continue-on-error: true
+        run: python report.py
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          REPORT_PART: ${{ inputs.part || (contains(fromJSON('["40 6 * * 1-5", "10 7 * * 1-5"]'), github.event.schedule) && 'alert') || (contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5"]'), github.event.schedule) && 'morning') || 'all' }}
+          REPORT_DATE: ${{ inputs.date }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          NO_FAIL_NOTICE: '1'  # 第一次失敗先不發「⚠️ 抓資料失敗」，下面會自動重跑；重跑也失敗才通知
+
+      # 2026-12-03 補送 12/02 兩次都讀取逾時：證交所／期交所從 GitHub 連線偶爾卡住，多半幾分鐘後就好。
+      # 失敗就等 10 分鐘自動重跑一次，不必等 22:40 備援排程或手動再觸發
+      - name: 日報（失敗後 10 分鐘重跑）
+        id: report_retry
+        if: ${{ steps.report.outcome == 'failure' }}
+        run: |
+          sleep 600
+          python report.py
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}

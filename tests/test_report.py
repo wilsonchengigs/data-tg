@@ -102,6 +102,34 @@ class UrlopenRetry(unittest.TestCase):
             self.assertEqual(report.urlopen_retry(req), "ok")
             self.assertEqual(m.call_count, 2)
 
+    def res(self, read):
+        r = mock.MagicMock()
+        r.__enter__.return_value.read.side_effect = read if isinstance(read, list) else [read]
+        return r
+
+    def test_fetch_read_timeout_retried(self):
+        """2026-12-03：連上後 read() 逾時也要重試（urlopen_retry 管不到這段）"""
+        import socket
+        with mock.patch("urllib.request.urlopen", side_effect=[self.res(socket.timeout("The read operation timed out")),
+                                                                 self.res(b"ok")]) as m:
+            self.assertEqual(report.fetch(mock.Mock(data=None)), b"ok")
+            self.assertEqual(m.call_count, 2)
+
+    def test_fetch_query_post_retried(self):
+        with mock.patch("urllib.request.urlopen", side_effect=[TimeoutError(), self.res(b"ok")]) as m:
+            self.assertEqual(report.fetch(mock.Mock(data=b"q")), b"ok")
+            self.assertEqual(m.call_count, 2)
+
+    def test_fetch_gives_up_and_404_not_retried(self):
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError()) as m:
+            with self.assertRaises(TimeoutError):
+                report.fetch(mock.Mock(data=None))
+            self.assertEqual(m.call_count, 4)
+        with mock.patch("urllib.request.urlopen", side_effect=self.err(404)) as m:
+            with self.assertRaises(urllib.error.HTTPError):
+                report.fetch(mock.Mock(data=None))
+            self.assertEqual(m.call_count, 1)
+
 
 class StrategyState(unittest.TestCase):
     """合成價格：持續上漲 → 在場；持續下跌 → 空手；結果鎖住現行規則，改規則時測試會變紅"""

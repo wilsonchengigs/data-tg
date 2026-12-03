@@ -13,7 +13,7 @@ import urllib.request
 # 全域裝上 cookie 處理（urllib.request.urlopen 都會走這個 opener，backtest/ 腳本也受惠）
 urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())))
 
-UA = {"User-Agent": "Mozilla/5.0 (tw-stock-tg report)"}
+UA = {"User-Agent": "Mozilla/5.0 (data-tg report)"}
 RETRY_HTTP = (307, 308, 429)  # 轉址迴圈（多半是證交所防爬／維護）與限流：等一下再試
 _JSON_MEMO = {}  # 同一次執行裡同一個網址只抓一次（例如當月 FMTQIK 成交量與指數都要用）
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")

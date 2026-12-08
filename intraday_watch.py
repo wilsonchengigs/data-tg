@@ -6,7 +6,8 @@
   09:30～12:30 第一次比基準漲跌 ≥1%，或 10:30 比基準漲跌 ≥0.5% → 發「進場」（方向、參考價、停損價）
   進場後跌破／漲破反向 0.75% → 發「停損」；13:25 → 發「平倉」；12:30 還沒觸發 → 發「今天不進場」
 即時價：期交所 MIS getQuoteList（台指期各月份取成交量最大者；約 5～15 秒延遲）；抓不到連續 5 分鐘會通知
-token 只從環境變數讀（IGS_BOT_TOKEN、TG_CHAT_ID，tg_local.py）。log 在 %USERPROFILE%\\.tg-igs\\intraday_watch.log
+TG：優先用日報 bot（環境變數 TG_BOT_TOKEN＋STOCK_CHAT_ID 或 TG_CHAT_ID），沒設或失敗改用 @igs_tw_bot（IGS_BOT_TOKEN＋TG_CHAT_ID）；token 不寫進檔案。
+排程：Windows「TG Intraday Watch」每個平日 08:55（休市程式自己跳過；09:15 後才啟動會通知自己看盤）。log 在 %USERPROFILE%\\.tg-igs\\intraday_watch.log
 用法：pythonw intraday_watch.py [--dry]（--dry 只印不發）
 """
 import json
@@ -36,18 +37,42 @@ def log(msg):
         f.write(line + "\n")
 
 
+def env_opt(name):
+    """環境變數（Windows 再從 HKCU\\Environment 讀）；沒有回 None"""
+    v = os.environ.get(name)
+    if not v and sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                v = winreg.QueryValueEx(k, name)[0]
+        except OSError:
+            v = None
+    return str(v).strip() if v else None
+
+
 def tg(text):
+    """優先用日報 bot（TG_BOT_TOKEN，chat 用 STOCK_CHAT_ID 或 TG_CHAT_ID）；沒有或失敗才用 @igs_tw_bot"""
     log("TG: " + text.replace("\n", " ｜ "))
     if DRY:
         return
-    import tg_local
-    for i in range(3):
-        try:
-            tg_local.send(text)
-            return
-        except Exception as e:  # noqa: BLE001
-            log(f"TG 發送失敗 {i + 1}：{e}")
-            time.sleep(10)
+    import urllib.parse
+    bots = []
+    tok, chat = env_opt("TG_BOT_TOKEN"), env_opt("STOCK_CHAT_ID") or env_opt("TG_CHAT_ID")
+    if tok and chat:
+        bots.append(("日報 bot", tok, chat))
+    tok2, chat2 = env_opt("IGS_BOT_TOKEN"), env_opt("TG_CHAT_ID")
+    if tok2 and chat2:
+        bots.append(("igs bot", tok2, chat2))
+    for name, tk, ch in bots:
+        for i in range(3):
+            try:
+                body = urllib.parse.urlencode({"chat_id": ch, "text": text}).encode()
+                urllib.request.urlopen(urllib.request.Request(f"https://api.telegram.org/bot{tk}/sendMessage", data=body), timeout=30).read()
+                return
+            except Exception as e:  # noqa: BLE001
+                log(f"TG（{name}）發送失敗 {i + 1}：{type(e).__name__}")
+                time.sleep(10)
+    log("TG 全部發送失敗")
 
 
 def tx_price():
@@ -100,6 +125,9 @@ def main():
         return
     size = "（主策略在場：若已持有 P／V 多單，日內多單只做 0.5 倍）" if main_on else ""
     tg(f"⏱️ 日內順勢 {d.month}/{d.day}：今天條件成立（{why}）。09:05 記基準，09:30 後漲跌 ≥1% 或 10:30 漲跌 ≥0.5% 會再通知進場{size}")
+    if now() > now().replace(hour=9, minute=15, second=0, microsecond=0):
+        tg("⚠️ 日內順勢：提醒程式啟動太晚（電腦晚開機？），抓不到 09:05 基準價，今天請自己看盤")
+        return
     wait_until(9, 5)
     base = None
     for _ in range(30):

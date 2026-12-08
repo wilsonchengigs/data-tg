@@ -1,0 +1,25 @@
+name: 日報 bot 代發訊息
+# 本機盤中提醒（intraday_watch.py）用：本機沒有日報 bot 的 token，改由 gh workflow run 觸發這裡，用 Secrets 的 TG_BOT_TOKEN 發出
+# 只有有寫入權限的人能手動觸發；訊息內容從 input 經環境變數傳入（不直接展開進 shell）
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: '要發的訊息'
+        required: true
+concurrency:
+  group: tg-send
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: 發送
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          IGS_BOT_TOKEN: ${{ secrets.IGS_BOT_TOKEN }}
+          MSG: ${{ inputs.text }}
+        run: python -c "import os, tgio; tgio.send(os.environ['MSG'])"

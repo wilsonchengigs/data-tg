@@ -6,7 +6,7 @@
   09:30～12:30 第一次比基準漲跌 ≥1%，或 10:30 比基準漲跌 ≥0.5% → 發「進場」（方向、參考價、停損價）
   進場後跌破／漲破反向 0.75% → 發「停損」；13:25 → 發「平倉」；12:30 還沒觸發 → 發「今天不進場」
 即時價：期交所 MIS getQuoteList（台指期各月份取成交量最大者；約 5～15 秒延遲）；抓不到連續 5 分鐘會通知
-TG：優先用日報 bot（環境變數 TG_BOT_TOKEN＋STOCK_CHAT_ID 或 TG_CHAT_ID），沒設或失敗改用 @igs_tw_bot（IGS_BOT_TOKEN＋TG_CHAT_ID）；token 不寫進檔案。
+TG：用日報 bot 發——本機有 TG_BOT_TOKEN 就直接發，沒有就 gh 觸發 .github/workflows/tg-send.yml 由 Secrets 代發；都失敗改用 @igs_tw_bot（IGS_BOT_TOKEN＋TG_CHAT_ID）；token 不寫進檔案。
 排程：Windows「TG Intraday Watch」每個平日 08:55（休市程式自己跳過；09:15 後才啟動會通知自己看盤）。log 在 %USERPROFILE%\\.tg-igs\\intraday_watch.log
 用法：pythonw intraday_watch.py [--dry]（--dry 只印不發）
 """
@@ -56,6 +56,18 @@ def tg(text):
     if DRY:
         return
     import urllib.parse
+    if not env_opt("TG_BOT_TOKEN"):
+        # 本機沒有日報 bot token：觸發 GitHub「日報 bot 代發訊息」（手動觸發不靠排程，約 20～40 秒送達）
+        import subprocess
+        gh = r"C:\Program Files\GitHub CLI\gh.exe"
+        try:
+            r = subprocess.run([gh, "workflow", "run", "tg-send.yml", "-R", "wilsonchengigs/data-tg", "-f", f"text={text}"],
+                               capture_output=True, text=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode == 0:
+                return
+            log(f"gh 觸發失敗：{r.stderr.strip()[:200]}")
+        except Exception as e:  # noqa: BLE001
+            log(f"gh 觸發失敗：{e}")
     bots = []
     tok, chat = env_opt("TG_BOT_TOKEN"), env_opt("STOCK_CHAT_ID") or env_opt("TG_CHAT_ID")
     if tok and chat:

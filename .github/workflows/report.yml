@@ -8,15 +8,26 @@ on:
     # 已經送過就不重送（data/sent_dates.csv）；隔天中午前才跑到的改送前一個平日
     - cron: '40 14 * * 1-5'
     - cron: '40 16 * * 1-5'
+    # 2026-12-07 21:30／22:40／00:40 三次排程全部沒觸發（隔天早上的三次也沒有），使用者要求「可以多寄、不可少寄」：
+    # 再分散多排幾個時段，隔天清晨 05:40 也補一次（中午前跑到的改送前一個平日）
+    - cron: '55 13 * * 1-5'
+    - cron: '15 14 * * 1-5'
+    - cron: '10 15 * * 1-5'
+    - cron: '40 15 * * 1-5'
+    - cron: '40 17 * * 1-5'
+    - cron: '40 19 * * 1-5'
+    - cron: '40 21 * * 1-5'
     # 台灣 14:40 收盤後提醒（REPORT_PART=alert）：只有「爆量收黑」觸發才送，讓台指期能趕 15:00 夜盤開盤
     - cron: '40 6 * * 1-5'
     # 15:10 備援（11/26 的 14:40 排程沒觸發；研究 253）：已送過不重送（data/alert_sent.csv）
     - cron: '10 7 * * 1-5'
+    - cron: '35 7 * * 1-5'
     # 台灣 07:20 早上提醒（REPORT_PART=morning，研究 142～145）：夜盤或 S&P 前一晚跌 ≥2% 才送，趕 08:45 開盤；
     # 07:45、08:10 備援（GitHub 排程常延遲），已送過不重送（data/morning_sent.csv）。UTC 週日～週四＝台灣週一～週五早上
     - cron: '20 23 * * 0-4'
     - cron: '45 23 * * 0-4'
     - cron: '10 0 * * 1-5'
+    - cron: '30 0 * * 1-5'
   workflow_dispatch:
     inputs:
       part:
@@ -49,7 +60,8 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          REPORT_PART: ${{ inputs.part || (contains(fromJSON('["40 6 * * 1-5", "10 7 * * 1-5"]'), github.event.schedule) && 'alert') || (contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5"]'), github.event.schedule) && 'morning') || 'all' }}
+          IGS_BOT_TOKEN: ${{ secrets.IGS_BOT_TOKEN }}  # 日報 bot 送失敗時的備援（tgio.send）
+          REPORT_PART: ${{ inputs.part || (contains(fromJSON('["40 6 * * 1-5", "10 7 * * 1-5", "35 7 * * 1-5"]'), github.event.schedule) && 'alert') || (contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5", "30 0 * * 1-5"]'), github.event.schedule) && 'morning') || 'all' }}
           REPORT_DATE: ${{ inputs.date }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
           NO_FAIL_NOTICE: '1'  # 第一次失敗先不發「⚠️ 抓資料失敗」，下面會自動重跑；重跑也失敗才通知
@@ -65,14 +77,29 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          REPORT_PART: ${{ inputs.part || (contains(fromJSON('["40 6 * * 1-5", "10 7 * * 1-5"]'), github.event.schedule) && 'alert') || (contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5"]'), github.event.schedule) && 'morning') || 'all' }}
+          IGS_BOT_TOKEN: ${{ secrets.IGS_BOT_TOKEN }}  # 日報 bot 送失敗時的備援（tgio.send）
+          REPORT_PART: ${{ inputs.part || (contains(fromJSON('["40 6 * * 1-5", "10 7 * * 1-5", "35 7 * * 1-5"]'), github.event.schedule) && 'alert') || (contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5", "30 0 * * 1-5"]'), github.event.schedule) && 'morning') || 'all' }}
           REPORT_DATE: ${{ inputs.date }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
+
+      # 兩次都失敗（含 Python 本身起不來、Telegram 日報 bot 也掛掉）：用 curl 由兩個 bot 各發一則失敗通知，附 run 連結
+      - name: 失敗通知（最後防線）
+        if: ${{ failure() }}
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          IGS_BOT_TOKEN: ${{ secrets.IGS_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          msg="⚠️ 台股日報 workflow 重跑後仍失敗（排程：${{ github.event.schedule || '手動' }}），請看 $URL"
+          for t in "$TG_BOT_TOKEN" "$IGS_BOT_TOKEN"; do
+            [ -n "$t" ] && curl -sS -m 30 --retry 3 "https://api.telegram.org/bot$t/sendMessage"               --data-urlencode "chat_id=$TG_CHAT_ID" --data-urlencode "text=$msg" -o /dev/null || true
+          done
 
       # 台指期 1 分 K 累積的備援（待研究 23）：tx-1min.yml 的排程常常不觸發，期交所只留 30 個交易日；
       # 日報排程穩定會跑，順便補抓缺的日子（已存的不重抓）。早上提醒不跑，失敗不影響日報
       - name: 台指期 1 分 K 累積（備援）
-        if: ${{ !cancelled() && !contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5"]'), github.event.schedule) }}
+        if: ${{ !cancelled() && !contains(fromJSON('["20 23 * * 0-4", "45 23 * * 0-4", "10 0 * * 1-5", "30 0 * * 1-5"]'), github.event.schedule) }}
         continue-on-error: true
         run: python -X utf8 backtest/build_tx_1min.py
 

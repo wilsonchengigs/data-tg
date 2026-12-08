@@ -4,6 +4,7 @@ import csv
 import http.cookiejar
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -124,10 +125,22 @@ def split_message(text: str, limit: int = TG_LIMIT) -> list:
     return parts or [""]
 
 
-def send(text: str):
-    token, chat = os.environ["TG_BOT_TOKEN"], os.environ["TG_CHAT_ID"]
+def _send_with(token: str, chat: str, text: str):
     for part in split_message(text):
         body = urllib.parse.urlencode({"chat_id": chat, "text": part}).encode()
         req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body)
         with urlopen_retry(req) as res:
             res.read()
+
+
+def send(text: str):
+    """2026-12-08 使用者要求「一定要收到、可以多寄不可少寄」：日報 bot 送失敗就改用 @igs_tw_bot（IGS_BOT_TOKEN）再送一次"""
+    token, chat = os.environ["TG_BOT_TOKEN"], os.environ["TG_CHAT_ID"]
+    backup = os.environ.get("IGS_BOT_TOKEN")
+    try:
+        _send_with(token, chat, text)
+    except Exception as e:  # noqa: BLE001
+        if not backup or backup == token:
+            raise
+        print(f"日報 bot 傳送失敗（{e}），改用備援 bot", file=sys.stderr)
+        _send_with(backup, chat, f"（日報 bot 傳送失敗，改由備援 bot 代送）\n{text}")

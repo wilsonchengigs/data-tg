@@ -1565,6 +1565,16 @@ def main():
         body = close_lines(date, retry)
         if body is None:
             print(f"{date} 不是交易日或資料還沒公布，不送")
+            # 2026-12-08 使用者要求「無論失敗或成功都要收到」：沒送日報也發一則說明（同一天只發一次，
+            # 不標記已送，之後的備援排程仍會再試正式日報）
+            skip_file = os.path.join(DATA_DIR, "skip_notice.csv")
+            done = os.path.exists(skip_file) and date in open(skip_file, encoding="utf-8").read().split()
+            if part == "all" and (manual or not done):
+                send(f"ℹ️ {md} 日報沒送出：證交所查不到這天的收盤資料（休市，或資料還沒公布）。"
+                     f"若這天有開盤，之後的備援排程會再試；一直沒收到正式日報就是資料源有問題")
+                if not done:
+                    with open(skip_file, "a", encoding="utf-8") as f:
+                        f.write(date + "\n")
             return
     else:
         if taiex(date) is None:

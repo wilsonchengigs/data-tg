@@ -31,6 +31,7 @@
 
 ```
 tg_local.py                本機直接收發 @igs_tw_bot（給本機 Claude /loop；訊息不進 GitHub、token 只放使用者環境變數）
+tg_runner_mac.py           macOS 版 TG↔Claude 橋接（launchd 每分鐘收訊、跑 claude -p 回覆；token 放鑰匙圈；Windows 版為工作排程「TG Claude Bridge」，兩台可同時開）
 report.py                  日報主程式（只用 Python 標準函式庫）
 data/*.csv                 快取：taiex_daily、taiex_hourly、pcratio、margin_ratio（每次只抓當天／當月，Actions 跑完 commit 回來）
 .github/workflows/

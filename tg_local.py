@@ -5,8 +5,10 @@
   python tg_local.py send "內容"      回覆到 TG_CHAT_ID（也可從 stdin 讀）
   python tg_local.py chatid          列出最近傳訊給 bot 的聊天室 ID（不標記已讀；設定 TG_CHAT_ID 用）
   （fetch() 給 %USERPROFILE%\.tg-igs\tg_runner.py 用：Windows 工作排程「TG Claude Bridge」每分鐘收訊，有訊息才背景跑 claude -p）
+  （macOS 備援：tg_runner_mac.py＋launchd，見該檔說明；兩台可同時開，fetch() 收到就立刻向 Telegram 確認已讀，另一台不會重複處理）
 
-需要使用者環境變數 IGS_BOT_TOKEN、TG_CHAT_ID（Windows 會再從 HKCU\\Environment 讀，新設的變數不必重開程式）。
+需要使用者環境變數 IGS_BOT_TOKEN、TG_CHAT_ID（Windows 會再從 HKCU\\Environment 讀，新設的變數不必重開程式；
+macOS 會再從「鑰匙圈」讀：security add-generic-password -U -a "$USER" -s IGS_BOT_TOKEN -w，TG_CHAT_ID 同理）。
 token 只放環境變數，不可寫進任何檔案或 commit。已讀位置與訊息紀錄存在 %USERPROFILE%\\.tg-igs\\（不在倉庫內）。
 """
 import json
@@ -32,6 +34,11 @@ def env(name):
                 v = winreg.QueryValueEx(k, name)[0]
         except OSError:
             v = None
+    if not v and sys.platform == "darwin":  # launchd 不吃 shell 的 export，token 放鑰匙圈（不落地成檔案）
+        import subprocess
+        r = subprocess.run(["security", "find-generic-password", "-a", os.environ.get("USER", ""), "-s", name, "-w"],
+                           capture_output=True, text=True)
+        v = r.stdout.strip() if r.returncode == 0 else None
     if not v:
         sys.exit(f"缺少環境變數 {name}")
     return str(v).strip()
@@ -73,6 +80,10 @@ def fetch():
             text += f"\n（附件：{'、'.join(extra)}，本程式不下載）"
         if text.strip():
             got.append((datetime.fromtimestamp(msg.get("date", 0), TW), u["update_id"], text))
+    if res.get("result"):
+        # 立刻確認已讀（offset 大於 update_id 的 getUpdates 會讓 Telegram 丟掉舊訊息）；
+        # 不然要等下一次輪詢才確認，Windows 與 Mac 兩台同時開時會各處理一次
+        api("getUpdates", offset=offset + 1, timeout=0, limit=1, allowed_updates='["message"]')
     os.makedirs(STATE_DIR, exist_ok=True)
     state[bot] = offset
     with open(STATE, "w", encoding="utf-8") as f:

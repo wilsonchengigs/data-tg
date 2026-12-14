@@ -58,12 +58,25 @@ def allocate(trades, cap_in=0.9, cap_flat=None, fix=True):
     return out, expo[:n], log
 
 
+OPEN_ENTRY = {"P", "D", "V", "F"}             # 用 trade() 開盤進場的規則；年底／春節是收盤進
+
+
+def intraday(j):
+    """台指期近月日盤 開→收 漲跌；缺資料就用加權收盤對收盤"""
+    d = ds[j]
+    o = E.day.get(d, {}).get(E.near.get(d))
+    return o[3] / o[0] - 1 if o and o[0] > 0 else IR[j]
+
+
 def overlay_mtm(alloc):
     """每筆攤到持有期間：每天 倍數×加權漲跌，最後一天補差額，總和＝倍數×實際報酬"""
     add = np.zeros(n)
     for nm, j, last, s, r in alloc:
-        path = IR[j:last + 1]
-        add[j:last + 1] += s * path
+        e = occ_end(nm, last)                   # P 在 last 開盤就出，last 當天的收盤漲跌不屬於它（只補隔夜差額）
+        path = IR[j:e + 1].copy()
+        if nm in OPEN_ENTRY:
+            path[0] = intraday(j)               # 開盤才進場：第一天只算開盤到收盤，前一晚的跳空不屬於它
+        add[j:e + 1] += s * path
         add[last] += s * (r - path.sum())
     return add
 
